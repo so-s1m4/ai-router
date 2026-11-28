@@ -1,3 +1,4 @@
+import { mountQuestControlInference } from './questcontrol-inference.js';
 import { cccGcpVmSchema } from './ccc-settings.js';
 import { appendTimelineMessage, recordTimelineEvent } from './run-timeline.js';
 import { GithubActions, mountGithubActions } from './github-actions.js';
@@ -38,7 +39,7 @@ const secret=process.env.SESSION_SECRET,password=process.env.ADMIN_PASSWORD;
 if(!secret||secret.length<32||!password||password.length<12)throw new Error('Set SESSION_SECRET (32+ chars) and ADMIN_PASSWORD (12+ chars)');
 await ensureAdmin(process.env.ADMIN_USER||'admin',password);
 await loadPreviews();
-const app=express();app.set('trust proxy',1);app.use(helmet());app.use(express.json({limit:'128kb'}));
+const app=express();app.set('trust proxy',1);app.use(helmet());mountQuestControlInference(app);app.use(express.json({limit:'128kb'}));
 mountMacBridge(app);
 const FileStore=sessionFileStore(session);
 const sessionMiddleware=session({name:'router.sid',secret,store:new FileStore({path:dataRoot+'/http-sessions',retries:0}),resave:false,saveUninitialized:false,cookie:{httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true',maxAge:7*86400000}});app.use(sessionMiddleware);

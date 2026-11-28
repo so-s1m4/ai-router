@@ -1,3 +1,4 @@
+import { runQuestControlInference } from './questcontrol-inference.js';
 import { CccGcpVm } from './ccc-gcp-vm.js';
 import { cccGcpVmSchema } from './ccc-settings.js';
 import { CccGcpAuth } from './ccc-gcp-auth.js';
@@ -110,6 +111,27 @@ async function start(){
  });
  socket.on('job:cancel',(raw:unknown)=>{const p=z.object({jobId:z.string().uuid()}).safeParse(raw);if(p.success)active.get(p.data.jobId)?.abort();});
  const accounts=new Map<string,{provider:ProviderId;authType?:'api_key'}>();
+ const inferences = new Set<AbortController>();
+ const inferenceRequest = z.object({
+  accountId: z.string().uuid(), model: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
+  reasoning: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
+  operation: z.enum(['extractRequirements', 'draftRequirement', 'evaluatePhoto']),
+  prompt: z.string().min(1).max(30_000),
+  image: z.object({mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']), base64: z.string().max(8 * 1024 * 1024)}).optional(),
+ }).strict();
+ socket.on('disconnect', () => { for (const inference of inferences) inference.abort(); });
+ socket.on('questcontrol:infer', async (raw: unknown, ack?: (response: unknown) => void) => {
+  const input = inferenceRequest.safeParse(raw);
+  if (!input.success || accounts.get(input.data.accountId)?.provider !== 'codex' || inferences.size >= 2) return ack?.({ok:false});
+  const controller = new AbortController();
+  inferences.add(controller);
+  try {
+   const result = await runQuestControlInference(path.join(root, 'accounts', input.data.accountId, 'home'), input.data, controller.signal);
+   ack?.({ok:true, result});
+  } catch { ack?.({ok:false}); }
+  finally { inferences.delete(controller); }
+ });
+
  const refresh=async(accountId:string,provider:ProviderId)=>{const controller=new AbortController();const home=path.join(root,'accounts',accountId,'home');try{if(provider==='codex'&&accounts.get(accountId)?.authType==='api_key'&&!await readApiKey(home))throw new Error('Connect OpenAI API key');const status=await accountStatus(provider,home,controller.signal);if(socket.connected)socket.emit('account:status',{accountId,provider,models:status.models,limits:status.limits});if(provider==='codex'&&process.env.CODEX_APP_SERVER_MODE!=='false')void prewarmCodexAppServer(home).catch(error=>console.error('Codex prewarm failed:',error instanceof Error?error.message:error));}catch(error){if(socket.connected)socket.emit('account:status',{accountId,provider,models:[],error:error instanceof Error?error.message:'Status not received'});}};
  socket.on('account:reset',async(raw:unknown,ack?:(r:unknown)=>void)=>{
   const parsed=z.object({accountId:z.string().uuid(),idempotencyKey:z.string().uuid()}).strict().safeParse(raw);
