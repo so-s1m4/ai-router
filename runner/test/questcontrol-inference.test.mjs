@@ -26,8 +26,10 @@ const args = process.argv.slice(2);
 const caption = fs.readFileSync(0, 'utf8');
 const imageIndex = args.indexOf('--image');
 const image = imageIndex < 0 ? null : args[imageIndex + 1];
+const images = args.flatMap((arg, index) => arg === '--image' ? [args[index + 1]] : []);
 fs.writeFileSync(${JSON.stringify(traceFile)}, JSON.stringify({
   args, caption, image,
+  images: images.map(file => [file, fs.readFileSync(file).toString('base64')]),
   imageContent: image && fs.readFileSync(image).toString('base64'),
   imageMode: image && (fs.statSync(image).mode & 0o777),
   cwd: process.cwd(), home: process.env.HOME, codexHome: process.env.CODEX_HOME,
@@ -97,6 +99,17 @@ else {
       assert.equal(read.caption, instruction + '\n\nRun a monthly check.');
       await assert.rejects(stat(read.cwd), { code: 'ENOENT' });
     }
+  });
+
+  await t.test('a single inference receives the images in evidence order', async () => {
+    await runQuestControlInference(home, { operation: 'evaluatePhoto', prompt: 'Review both views together.', model,
+      images: [{ mimeType: 'image/png', base64 }, { mimeType: 'image/jpeg', base64: 'eHl6' }],
+    }, new AbortController().signal);
+    const read = await readTrace();
+    assert.deepEqual(read.images.map(([file, contents]) => [path.basename(file), contents]), [
+      ['evidence-1.png', base64], ['evidence-2.jpg', 'eHl6'],
+    ]);
+    await assert.rejects(stat(read.cwd), { code: 'ENOENT' });
   });
 
   await t.test('invalid JSON, non-object output and command failures remove the temporary workspace', async () => {

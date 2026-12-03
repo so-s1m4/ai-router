@@ -133,6 +133,13 @@ test('QuestControl inference authenticates, scopes and validates service jobs', 
       event: 'questcontrol:infer',
       payload: { ...payload, prompt: 'Check the speaker.', accountId: selected.id, model, reasoning: 'medium' },
     });
+    const { image, ...photoRequest } = payload;
+    const group = { ...photoRequest, images: [image, { ...image, base64: 'YWJjZA==' }] };
+    assert.equal((await request(group)).status, 200);
+    assert.deepEqual(calls.at(-1)?.payload, {
+      ...group, prompt: 'Check the speaker.', accountId: selected.id, model, reasoning: 'medium',
+    });
+    assert.equal((await request({ ...group, image })).status, 400);
     const extract = { ...body, operation: 'extractRequirements' };
     assert.equal((await request(extract)).status, 200);
     assert.deepEqual(calls.at(-1)?.payload, {

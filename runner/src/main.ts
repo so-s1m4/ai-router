@@ -112,13 +112,17 @@ async function start(){
  socket.on('job:cancel',(raw:unknown)=>{const p=z.object({jobId:z.string().uuid()}).safeParse(raw);if(p.success)active.get(p.data.jobId)?.abort();});
  const accounts=new Map<string,{provider:ProviderId;authType?:'api_key'}>();
  const inferences = new Set<AbortController>();
+ const inferenceImage = z.object({mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']), base64: z.string().max(8 * 1024 * 1024)}).strict();
  const inferenceRequest = z.object({
   accountId: z.string().uuid(), model: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
   reasoning: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
   operation: z.enum(['extractRequirements', 'draftRequirement', 'evaluatePhoto']),
   prompt: z.string().min(1).max(30_000),
-  image: z.object({mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']), base64: z.string().max(8 * 1024 * 1024)}).optional(),
- }).strict();
+  image: inferenceImage.optional(),
+  images: z.array(inferenceImage).min(2).max(20).refine(items =>
+   items.reduce((size, item) => size + item.base64.length, 0) <= 8 * 1024 * 1024).optional(),
+ }).strict().refine(job => job.operation === 'evaluatePhoto'
+  ? Boolean(job.image) !== Boolean(job.images) : !job.image && !job.images);
  socket.on('disconnect', () => { for (const inference of inferences) inference.abort(); });
  socket.on('questcontrol:infer', async (raw: unknown, ack?: (response: unknown) => void) => {
   const input = inferenceRequest.safeParse(raw);

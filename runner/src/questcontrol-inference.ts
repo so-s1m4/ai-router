@@ -13,7 +13,7 @@ const operations = {
 
 export async function runQuestControlInference(
   home: string,
-  input: { operation: keyof typeof operations; prompt: string; model: string; reasoning?: string; image?: Image },
+  input: { operation: keyof typeof operations; prompt: string; model: string; reasoning?: string; image?: Image; images?: Image[] },
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
@@ -28,9 +28,11 @@ export async function runQuestControlInference(
       '--output-last-message', outputFile,
     ];
     if (input.reasoning) args.push('-c', 'model_reasoning_effort=' + JSON.stringify(input.reasoning));
-    if (input.image) {
-      const filename = path.join(cwd, 'evidence' + imageExtension[input.image.mimeType]);
-      await writeFile(filename, Buffer.from(input.image.base64, 'base64'), { mode: 0o600 });
+    const images = input.images ?? (input.image ? [input.image] : []);
+    for (const [index, image] of images.entries()) {
+      const basename = images.length === 1 ? 'evidence' : `evidence-${index + 1}`;
+      const filename = path.join(cwd, basename + imageExtension[image.mimeType]);
+      await writeFile(filename, Buffer.from(image.base64, 'base64'), { mode: 0o600 });
       args.push('--image', filename);
     }
     args.push('-');

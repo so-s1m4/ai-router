@@ -9,13 +9,16 @@ const image = z.object({
   mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
   base64: z.string().min(4).max(8 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict();
+const images = z.array(image).min(2).max(20).refine(items =>
+  items.reduce((size, item) => size + item.base64.length, 0) <= 8 * 1024 * 1024);
 const modelId = z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/).refine(value => value !== 'default');
 const modelSelection = { selectedModel: modelId.optional() };
 const request = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('extractRequirements'), prompt: z.string().trim().min(1).max(30_000), ...modelSelection }).strict(),
   z.object({ operation: z.literal('draftRequirement'), prompt: z.string().trim().min(1).max(30_000), ...modelSelection }).strict(),
-  z.object({ operation: z.literal('evaluatePhoto'), prompt: z.string().trim().min(1).max(30_000), image, ...modelSelection }).strict(),
-]);
+  z.object({ operation: z.literal('evaluatePhoto'), prompt: z.string().trim().min(1).max(30_000),
+    image: image.optional(), images: images.optional(), ...modelSelection }).strict(),
+]).refine(job => job.operation !== 'evaluatePhoto' || Boolean(job.image) !== Boolean(job.images));
 const digest = (text: string) => createHash('sha256').update(text).digest();
 const reply = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), result: z.record(z.unknown()) }),
